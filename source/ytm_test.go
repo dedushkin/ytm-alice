@@ -26,6 +26,9 @@ func TestVoiceRouting(t *testing.T) {
 			t.Fatalf("native request intercepted: %q", q)
 		}
 	}
+	if a, _, ok := voiceAction("следующую песню"); !ok || a != "next" {
+		t.Fatal("next song command missing")
+	}
 	a, _, ok := voiceAction("Алиса, следующий трек")
 	if !ok || a != "next" {
 		t.Fatal("next command missing")
@@ -34,14 +37,8 @@ func TestVoiceRouting(t *testing.T) {
 
 func TestVoiceMusicShorthandAndNativeBoundaries(t *testing.T) {
 	for _, tc := range []struct{ phrase, query string }{
-		{"Алиса поставь sewerslvt newlove", "sewerslvt newlove"},
-		{"Алиса, поставь Sewerslvt Newlove, пожалуйста!", "sewerslvt newlove"},
-		{"поставь песню Sewerslvt Newlove", "sewerslvt newlove"},
-		{"включи трек Sewerslvt Newlove", "sewerslvt newlove"},
 		{"поставь на ютубе Sewerslvt Newlove", "sewerslvt newlove"},
-		{"поставь альбом Random Access Memories", "альбом random access memories"},
-		{"включи плейлист jazz", "плейлист jazz"},
-		{"поставь песню таймер", "таймер"},
+		{"включи на ютубе альбом Random Access Memories", "альбом random access memories"},
 	} {
 		a, query, ok := voiceAction(tc.phrase)
 		if !ok || a != "play" || query != tc.query {
@@ -54,6 +51,9 @@ func TestVoiceMusicShorthandAndNativeBoundaries(t *testing.T) {
 		"поставь двадцать градусов", "включи свет", "включи кухню", "включи радио",
 		"поставь радио", "поставь сказку", "поставь музыку", "включи музыку", "включи мою волну",
 		"поставь", "Алиса, какая погода?",
+		// Local patch: music without «ютуб» stays with Alice and Yandex Music.
+		"Алиса поставь sewerslvt newlove", "поставь песню Sewerslvt Newlove", "включи трек Sewerslvt Newlove",
+		"поставь альбом Random Access Memories", "включи плейлист jazz", "поставь песню таймер",
 	} {
 		if a, query, ok := voiceAction(phrase); ok {
 			t.Fatalf("native request %q intercepted as %s %q", phrase, a, query)

@@ -65,8 +65,11 @@ func TestYouTubeOnlyLeavesMusicToAlicesAnswer(t *testing.T) {
 		}
 	}
 	off := &Server{settings: &Settings{}}
-	if a, q, ok := off.voiceAction("поставь song one"); !ok || a != "play" || q != "song one" {
-		t.Fatalf("without youtube_only the upstream route stays: %s %q %v", a, q, ok)
+	if a, q, ok := off.voiceAction("поставь song one"); ok {
+		t.Fatalf("local patch: music without «ютуб» stays with Alice: %s %q", a, q)
+	}
+	if a, q, ok := off.voiceAction("поставь на ютубе song one"); !ok || a != "play" || q != "song one" {
+		t.Fatalf("explicit YouTube phrase must play: %s %q %v", a, q, ok)
 	}
 }
 

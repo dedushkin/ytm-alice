@@ -849,7 +849,7 @@ func voiceAction(text string) (string, string, bool) {
 			return "repeat-off", "", true
 		}
 	}
-	controls := map[string]string{"дальше": "next", "следующий трек": "next", "следующая песня": "next", "назад": "previous", "предыдущий трек": "previous", "предыдущая песня": "previous", "пауза": "pause", "поставь на паузу": "pause", "продолжи": "resume", "продолжи музыку": "resume", "стоп": "stop", "выключи музыку": "stop", "выключи ютуб": "stop", "что сейчас играет": "what", "что играет": "what"}
+	controls := map[string]string{"дальше": "next", "следующий трек": "next", "следующая песня": "next", "следующую песню": "next", "назад": "previous", "предыдущий трек": "previous", "предыдущая песня": "previous", "пауза": "pause", "поставь на паузу": "pause", "продолжи": "resume", "продолжи музыку": "resume", "стоп": "stop", "выключи музыку": "stop", "выключи ютуб": "stop", "что сейчас играет": "what", "что играет": "what"}
 	if a, ok := controls[q]; ok {
 		return a, "", true
 	}
@@ -879,30 +879,8 @@ func voiceAction(text string) (string, string, bool) {
 			return "play", query, true
 		}
 	}
-	for _, verb := range []string{"поставь ", "включи "} {
-		if !strings.HasPrefix(q, verb) {
-			continue
-		}
-		query := strings.TrimSpace(strings.TrimPrefix(q, verb))
-		// Explicit music nouns take precedence: a song may itself contain words
-		// such as "свет" or "таймер". Retain album/playlist nouns for the catalog.
-		for _, noun := range []string{"песню ", "трек ", "композицию ", "музыку ", "альбом ", "плейлист "} {
-			if strings.HasPrefix(query, noun) {
-				if noun != "альбом " && noun != "плейлист " {
-					query = strings.TrimSpace(strings.TrimPrefix(query, noun))
-				}
-				if query != "" {
-					return "play", query, true
-				}
-			}
-		}
-		// Bare "включи" can name an arbitrary smart-home device or scene.
-		// "Поставь <artist/title>" is the shorthand for music; native device,
-		// timer and built-in content requests still belong to Alice.
-		if verb == "поставь " && query != "" && !nativeVoiceTarget(query) {
-			return "play", query, true
-		}
-	}
+	// Local patch (voice-youtube-only): without «ютуб» in the phrase, plain
+	// «поставь/включи …» music requests stay with Alice and Yandex Music.
 	return "", "", false
 }
 
