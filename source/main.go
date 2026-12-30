@@ -86,6 +86,7 @@ type response struct {
 	Error      string           `json:"error,omitempty"`
 	Auth       *AuthStatus      `json:"auth,omitempty"`
 	Playlists  []Playlist       `json:"playlists,omitempty"`
+	Mixes      []Mix            `json:"mixes,omitempty"`
 	Accounts   []YouTubeAccount `json:"accounts,omitempty"`
 	TVLogin    *TVLoginState    `json:"tv_login,omitempty"`
 	Settings   *Settings        `json:"settings,omitempty"`
@@ -137,6 +138,7 @@ type Server struct {
 	webAddr          string
 	queueOrder       []Track
 	queueCast        bool
+	queueSerial      uint64 // changes with every new queue
 	ratings          map[string]string
 	ratingChecked    map[string]bool
 	ratingFetching   map[string]bool
@@ -210,6 +212,8 @@ func (s *Server) command(ctx context.Context, r request) response {
 			return response{Error: "нужен ID плейлиста из команды playlists"}
 		}
 		return s.command(ctx, request{Action: "play", Query: "https://music.youtube.com/playlist?list=" + r.Query})
+	case "mixes":
+		return response{Mixes: mixes}
 	case "status", "queue":
 		v := s.snapshot()
 		return response{State: &v}
@@ -271,7 +275,11 @@ func (s *Server) command(ctx context.Context, r request) response {
 		s.latestSearch = append([]Track(nil), t...)
 		s.mu.Unlock()
 		return response{Tracks: t}
-	case "play", "recommendations":
+	case "play", "recommendations", "mix":
+		mix, known := findMix(r.Query)
+		if r.Action == "mix" && !known {
+			return response{Error: "нет такого микса; список: ytm-alice mixes"}
+		}
 		s.mu.Lock()
 		// Resolve before stopping: an irrelevant/missing result must not
 		// interrupt the song already playing (#14).
@@ -281,7 +289,10 @@ func (s *Server) command(ctx context.Context, r request) response {
 		s.mu.Unlock()
 		var tracks []Track
 		var e error
-		if r.Action == "recommendations" {
+		var more func(context.Context) []Track
+		if r.Action == "mix" {
+			tracks, more, e = s.catalog.mix(ctx, mix)
+		} else if r.Action == "recommendations" {
 			tracks, e = s.catalog.recommendations(ctx)
 			// A personal mix lists songs twice like radio does (audio and
 			// clip under different IDs).
@@ -325,10 +336,18 @@ func (s *Server) command(ctx context.Context, r request) response {
 			index = 0
 		}
 		s.installQueueLocked(singleTrack(tracks, r.Single), index)
+		serial := s.queueSerial
 		s.state.PositionMS = 0
 		s.saveLocked()
 		s.mu.Unlock()
 		s.startGuarded(0, true, 0, &g)
+		if more != nil {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+				defer cancel()
+				s.extendQueue(ctx, serial, more)
+			}()
+		}
 	case "select", "jump":
 		s.mu.Lock()
 		i := r.Index - 1
@@ -798,6 +817,9 @@ func voiceAction(text string) (string, string, bool) {
 	if _, ok := parseSeekVoice(q); ok {
 		return "seek", "", true
 	}
+	if key, ok := mixVoice(q); ok {
+		return "mix", key, true
+	}
 	for _, phrase := range []string{"включи музыку на ютубе", "поставь музыку на ютубе", "включи музыку в youtube music", "включи рекомендации", "включи рекомендации на ютубе", "включи youtube music", "включи ютуб музыку"} {
 		if q == phrase {
 			return "recommendations", "", true
@@ -1019,7 +1041,7 @@ func (s *Server) voiceLoop(ctx context.Context) {
 				}
 				continue
 			}
-			if a != "play" && a != "recommendations" {
+			if a != "play" && a != "recommendations" && a != "mix" {
 				v := s.snapshot()
 				if v.Status != "playing" && v.Status != "paused" && v.Status != "buffering" && v.Status != "error" {
 					continue
@@ -1214,6 +1236,17 @@ func printResponse(out response, asJSON bool) {
 		printAuth(out.Auth)
 		return
 	}
+	if out.Mixes != nil {
+		group := ""
+		for _, m := range out.Mixes {
+			if m.Group != group {
+				group = m.Group
+				fmt.Println(group)
+			}
+			fmt.Printf("  %-22s ytm-alice mix %s\n", m.Title, m.Key)
+		}
+		return
+	}
 	if out.Playlists != nil {
 		for i, p := range out.Playlists {
 			fmt.Printf("%2d. %s\n    ytm-alice playlist %s\n", i+1, p.Title, p.ID)
@@ -1252,6 +1285,7 @@ func help() {
   logout                     удалить сессию YouTube Music
   liked | playlists          лайки / личные плейлисты
   playlist ID                включить личный плейлист
+  mixes | mix НАЗВАНИЕ       миксы YouTube Music: список / включить
   play "мои лайки"            включить понравившиеся
   web status                 адреса локальной HTTP-панели
   status | queue             состояние и очередь
@@ -1453,7 +1487,26 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		t, e := c.lookup(ctx, strings.Join(args[1:], " "))
+		var t []Track
+		var e error
+		// «probe mix KEY» checks a mix and its first stream without playing it.
+		if len(args) == 3 && args[1] == "mix" {
+			m, ok := findMix(args[2])
+			if !ok {
+				fmt.Fprintln(os.Stderr, "нет такого микса")
+				os.Exit(2)
+			}
+			started := time.Now()
+			var more func(context.Context) []Track
+			t, more, e = c.mix(ctx, m)
+			fmt.Println("Ready:", time.Since(started).Round(time.Millisecond))
+			if more != nil && e == nil {
+				t = append(t, newRadioTracks(t, more(ctx))...)
+				fmt.Println("Complete:", time.Since(started).Round(time.Millisecond))
+			}
+		} else {
+			t, e = c.lookup(ctx, strings.Join(args[1:], " "))
+		}
 		if e != nil {
 			fmt.Fprintln(os.Stderr, e)
 			os.Exit(1)

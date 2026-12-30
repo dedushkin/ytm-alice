@@ -169,9 +169,13 @@ func (c *Catalog) tvLibrary(ctx context.Context) ([]Playlist, error) {
 	return parsePlaylists(data), nil
 }
 
-// The TV client has no Music home page. A radio from the latest liked track
-// is the closest personal mix it offers.
+// The TV client has no Music home page, but opens the personal mixes by ID. A
+// radio from the latest liked track replaces a missing Supermix.
 func (c *Catalog) tvRecommendations(ctx context.Context) ([]Track, error) {
+	supermix, _ := findMix("supermix")
+	if tracks, _, err := c.mix(ctx, supermix); err == nil {
+		return tracks, nil
+	}
 	data, err := c.request(ctx, "browse", map[string]any{"browseId": "VLLM"})
 	if err != nil {
 		return nil, err

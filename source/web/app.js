@@ -18,7 +18,7 @@ let discoveredAccounts=[];
 let accountKey="";
 let previousAuth=null;
 let settings=null;
-const titles = {queue:'Очередь',search:'Поиск',liked:'Мои лайки',playlists:'Плейлисты',commands:'Голосовые команды',settings:'Настройки'};
+const titles = {queue:'Очередь',search:'Поиск',liked:'Мои лайки',playlists:'Плейлисты',mixes:'Миксы',commands:'Голосовые команды',settings:'Настройки'};
 const statusText = {playing:'Сейчас играет',paused:'На паузе',stopped:'Готова слушать',searching:'Ищем музыку…',buffering:'Подготовка трека…',error:'Не удалось включить трек'};
 const formatTime = (ms) => { const s=Math.max(0,Math.floor((ms||0)/1000)); return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; };
 
@@ -162,8 +162,8 @@ function renderAuth(auth) {
  accountKey=key;
  const name=auth.account?.name;
  const tv=auth.method==='tv';
- $('auth-state').textContent=!auth.configured?'Подключи YouTube Music для лайков и личных плейлистов.':auth.expired?(tv?'Вход через YouTube TV отозван или истёк. Войди по коду заново — очередь и настройки сохранятся.':'Сессия истекла. Загрузи новый cookies.txt — очередь и настройки сохранятся.'):valid?`Подключён профиль ${name||'YouTube Music'}${auth.account?.handle?' · '+auth.account.handle:''}${tv?' (вход через YouTube TV)':''}.${tv?(auth.cookies?' Cookies для треков, требующих входа или проверки возраста, подключены.':' Если YouTube требует вход или подтверждение возраста для трека, добавь cookies ниже.'):''}`:'Проверяем вход в YouTube Music…';
- $('login-guide-title').textContent=tv?'Добавить cookies для треков с ограничениями (необязательно)':'Как подключить аккаунт через cookies';
+ $('auth-state').textContent=!auth.configured?'Подключи YouTube Music для лайков и личных плейлистов.':auth.expired?(tv?'Вход через YouTube TV отозван или истёк. Войди по коду заново — очередь и настройки сохранятся.':'Сессия истекла. Загрузи новый cookies.txt — очередь и настройки сохранятся.'):valid?`Подключён профиль ${name||'YouTube Music'}${auth.account?.handle?' · '+auth.account.handle:''}${tv?' (вход через YouTube TV)':''}.${tv?(auth.cookies_expired?' Cookies истекли — загрузи новый cookies.txt, чтобы миксы играли полностью.':auth.cookies?' Cookies подключены: миксы играют полностью, доступны треки 18+.':' Чтобы миксы играли полностью и работали треки 18+, добавь cookies ниже.'):''}`:'Проверяем вход в YouTube Music…';
+ $('login-guide-title').textContent=tv?'Добавить cookies для полных миксов и треков 18+ (необязательно)':'Как подключить аккаунт через cookies';
  $('auth-badge').textContent=valid?'Подключён':auth.expired?'Обнови вход':auth.configured?'Проверка':'Не подключён';
  $('auth-badge').classList.toggle('good',valid);$('auth-badge').classList.toggle('expired',!!auth.expired);
  $('account-short-label').textContent=valid?(name||'YouTube Music'):auth.expired?'Обновить вход':'YouTube Music';
@@ -171,7 +171,7 @@ function renderAuth(auth) {
  $('logout-auth').disabled=!auth.configured;$('choose-account').disabled=!auth.configured||tv;
  if(valid&&!previousAuth?.valid)$('login-guide').open=false;
  if(auth.expired)$('login-guide').open=true;
- previousAuth=auth;
+ previousAuth=auth;renderMixNote();
 }
 async function loadLiked() {
   if(!state?.logged_in){empty($('liked-list'),'Для личных лайков подключи аккаунт YouTube Music.',true);return;}
@@ -194,6 +194,31 @@ async function loadPlaylists() {
     });loadedPlaylists=true;
   } catch(error){empty($('playlist-list'),error.message,true);throw error;}
 }
+let loadedMixes=false;
+function renderMixNote(){
+ const auth=previousAuth,note=$('mix-note');
+ const text=!auth?.configured?'Для личных миксов подключи аккаунт в настройках. Жанры играют и без него.':auth.cookies_expired?'Cookies истекли: личные миксы играют через YouTube TV, без песен, у которых нет видео. Загрузи новый cookies.txt в настройках.':auth.method==='tv'&&!auth.cookies?'Через YouTube TV в личных миксах нет песен без видео. Для полного состава добавь cookies в настройках.':'';
+ note.textContent=text;note.hidden=!text;
+}
+async function loadMixes() {
+  const container=$('mix-list');
+  try {
+    const groups=new Map();
+    for(const mix of (await command('mixes')).mixes||[]) groups.set(mix.group,[...(groups.get(mix.group)||[]),mix]);
+    container.replaceChildren();
+    groups.forEach((list,name)=>{
+      const group=document.createElement('section');group.className='mix-group';
+      const heading=document.createElement('h3');heading.textContent=name;
+      const row=document.createElement('div');row.className='mix-row';
+      list.forEach(mix=>{
+        const button=document.createElement('button');button.className='secondary-button';button.textContent=mix.title;button.dataset.mix=mix.key;
+        button.setAttribute('aria-label',`Включить: ${name}, ${mix.title}`);
+        button.onclick=()=>perform(button,async()=>{await command('mix',{query:mix.key});showView('queue');});row.append(button);
+      });
+      group.append(heading,row);container.append(group);
+    });loadedMixes=true;
+  } catch(error){empty(container,error.message);throw error;}
+}
 function showView(view) {
   if(!titles[view]) return;
   activeView=view;
@@ -203,6 +228,7 @@ function showView(view) {
   if(view==='search') $('search-input').focus();
   if(view==='liked'&&!loadedLiked) perform(null,loadLiked);
   if(view==='playlists'&&!loadedPlaylists) perform(null,loadPlaylists);
+  if(view==='mixes'){renderMixNote();if(!loadedMixes)perform(null,loadMixes);}
   if(view==='settings'||view==='commands')perform(null,loadSettings);
   if(view==='settings'&&state?.logged_in)perform(null,()=>command('auth-check'));
 }

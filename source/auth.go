@@ -40,6 +40,8 @@ type AuthStatus struct {
 	Method     string          `json:"method,omitempty"`  // cookies or tv
 	Cookies    bool            `json:"cookies,omitempty"` // a TV sign-in also has cookies for 18+
 	Account    *YouTubeAccount `json:"account,omitempty"`
+	// Mixes then play through the TV sign-in, without the songs that have no video.
+	CookiesExpired bool `json:"cookies_expired,omitempty"`
 }
 
 func credentialPath() string { return filepath.Join(dataDir(), "youtube-session.json") }
@@ -336,6 +338,9 @@ func printAuth(status *AuthStatus) {
 		fmt.Println("YouTube Music: вход не выполнен. ytm-alice login")
 	case status.Checked && status.Valid:
 		fmt.Println("YouTube Music: вход подтверждён, аккаунт подключён.")
+		if status.CookiesExpired {
+			fmt.Println("Cookies истекли: миксы играют через YouTube TV не полностью. Загрузи новый cookies.txt в панели.")
+		}
 	case status.Checked:
 		fmt.Println("YouTube Music: сессия сохранена, проверка входа не прошла.")
 	default:

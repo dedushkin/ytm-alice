@@ -15,6 +15,7 @@
   <button class="nav-item" data-view="search"><svg class="icon" aria-hidden="true" focusable="false"><use href="/icons.svg#search"></use></svg> Поиск</button>
   <button class="nav-item" data-view="liked"><svg class="icon" aria-hidden="true" focusable="false"><use href="/icons.svg#heart"></use></svg> Мои лайки</button>
   <button class="nav-item" data-view="playlists"><svg class="icon" aria-hidden="true" focusable="false"><use href="/icons.svg#playlist"></use></svg> Плейлисты</button>
+  <button class="nav-item" data-view="mixes"><svg class="icon" aria-hidden="true" focusable="false"><use href="/icons.svg#mixes"></use></svg> Миксы</button>
   <button class="nav-item" data-view="commands"><svg class="icon" aria-hidden="true" focusable="false"><use href="/icons.svg#microphone"></use></svg> Команды</button>
   <button class="nav-item" data-view="settings"><svg class="icon" aria-hidden="true" focusable="false"><use href="/icons.svg#settings"></use></svg> Настройки</button>
  </nav>
@@ -46,6 +47,7 @@
  <section id="view-search" class="view panel" hidden><div class="section-heading"><div><h2>Поиск</h2><p>Исполнитель, название или ссылка YouTube Music</p></div></div><form id="search-form" class="search-form"><label class="sr-only" for="search-input">Поиск музыки</label><input id="search-input" type="search" placeholder="Например, Sewerslvt Newlove" maxlength="500" autocomplete="off" required><button class="primary-button" id="search-submit" type="submit">Найти</button></form><div id="search-results" class="track-list"><p class="empty-state">Любимый трек — в одном поиске.</p></div></section>
  <section id="view-liked" class="view panel" hidden><div class="section-heading"><div><h2>Твои любимые</h2><p>Понравившиеся треки YouTube Music</p></div><button id="refresh-liked" class="secondary-button">Обновить лайки</button></div><div id="liked-list" class="track-list"></div></section>
  <section id="view-playlists" class="view panel" hidden><div class="section-heading"><div><h2>Личная коллекция</h2><p>Плейлисты твоей библиотеки</p></div><button id="refresh-playlists" class="secondary-button">Обновить плейлисты</button></div><div id="playlist-list" class="playlist-grid"></div></section>
+ <section id="view-mixes" class="view panel" hidden><div class="section-heading"><div><h2>Миксы YouTube Music</h2><p>Личные миксы и плейлисты по настроению и жанру</p></div></div><p id="mix-note" class="mix-note" hidden></p><div id="mix-list" class="mix-groups"></div></section>
  <section id="view-commands" class="view" hidden>
   <div class="commands-intro"><h2>Скажи «Алиса» и команду</h2><p>Для запуска YouTube Music называй трек или добавляй «на ютубе».</p></div>
   <div class="commands-grid">
@@ -55,10 +57,11 @@
   </form></article>
    <article class="panel command-card"><h3>Включить музыку</h3><dl class="command-list">
     <div><dt>Трек или исполнитель</dt><dd>«Алиса, поставь Sewerslvt Newlove»</dd></div>
-    <div><dt>Поиск в YouTube Music</dt><dd>«Алиса, включи на ютубе джаз»</dd></div>
+    <div><dt>Поиск в YouTube Music</dt><dd>«Алиса, включи на ютубе Muse»</dd></div>
     <div><dt>Альбом</dt><dd>«Алиса, поставь альбом Random Access Memories»</dd></div>
     <div><dt>Найти плейлист</dt><dd>«Алиса, поставь плейлист lo-fi»</dd></div>
-    <div><dt>Персональные рекомендации</dt><dd>«Алиса, включи музыку на ютубе»</dd></div><div><dt>Перемешивание</dt><dd>«Алиса, перемешай очередь»</dd></div><div><dt>Понравившиеся треки</dt><dd>«Алиса, включи мои лайки»</dd></div>
+    <div><dt>Персональные рекомендации</dt><dd>«Алиса, включи музыку на ютубе»</dd></div>
+    <div><dt>Миксы</dt><dd>«Алиса, включи мой супермикс» · «включи романтический микс 2» · «включи микс новых релизов»</dd></div><div><dt>Настроение и жанр</dt><dd>«Алиса, включи на ютубе грустную музыку» · «включи джаз на ютубе»</dd></div><div><dt>Перемешивание</dt><dd>«Алиса, перемешай очередь»</dd></div><div><dt>Понравившиеся треки</dt><dd>«Алиса, включи мои лайки»</dd></div>
    </dl><p class="command-note">Для лайков подключи YouTube Music в настройках. Свои плейлисты можно выбрать в разделе «Плейлисты».</p></article>
    <article class="panel command-card"><h3>Управлять воспроизведением</h3><dl class="command-list">
     <div><dt>Пауза</dt><dd>«Алиса, пауза»</dd></div>

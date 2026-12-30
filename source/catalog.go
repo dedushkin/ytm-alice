@@ -90,6 +90,7 @@ type Catalog struct {
 	authEpoch     atomic.Uint64
 	authResult    AuthStatus
 	authCheckedAt time.Time
+	staleCookie   string // cookies of a TV sign-in that Music no longer accepts
 	// YouTube TV client and its short-lived access token (see tv_oauth.go).
 	tvMu          sync.Mutex
 	tvClient      tvClient

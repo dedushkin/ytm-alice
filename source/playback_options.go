@@ -19,6 +19,7 @@ func (s *Server) installQueueLocked(tracks []Track, index int) {
 		s.state.Index = 0
 	}
 	s.queueCast = false
+	s.queueSerial++
 	if s.settingsLocked().Shuffle {
 		rand.Shuffle(len(s.state.Queue), func(i, j int) { s.state.Queue[i], s.state.Queue[j] = s.state.Queue[j], s.state.Queue[i] })
 		// Selecting a track must still start the selected track.

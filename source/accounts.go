@@ -176,6 +176,7 @@ func (c *Catalog) authStatus() AuthStatus {
 	if c.auth.isTV() {
 		status.Method = "tv"
 		status.Cookies = c.auth.Cookie != ""
+		status.CookiesExpired = status.Cookies && c.auth.Cookie == c.staleCookie
 	}
 	return status
 }

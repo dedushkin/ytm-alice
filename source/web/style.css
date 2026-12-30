@@ -50,3 +50,10 @@
 @keyframes repeat-pulse{0%,100%{opacity:1}50%{opacity:.62}}
 @media(max-width:680px){.reaction-row{gap:7px;margin:0 0 14px}.reaction-button{padding:8px;width:36px;height:36px}.reaction-button span{display:none}.reaction-button .icon{width:18px;height:18px}}
 @media(prefers-reduced-motion:reduce){.reaction-button .icon{animation:none}}
+
+/* Mixes: one row of buttons per mood. */
+.mix-note{margin:0 0 20px;padding:11px 14px;border:1px solid var(--line);border-radius:8px;color:var(--muted);font-size:12px}
+.mix-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 28px}
+.mix-group:first-child,.mix-group:last-child{grid-column:1/-1}
+.mix-group h3{font-size:14px;font-weight:600;margin:0 0 9px}.mix-row{display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:680px){.mix-groups{grid-template-columns:1fr;gap:18px}.mix-row .secondary-button{padding:10px 12px;font-size:12px}}
