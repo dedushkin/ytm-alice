@@ -981,7 +981,10 @@ func (s *Server) voiceLoop(ctx context.Context) {
 				// upstream does at line 1037-1050, but we need it here because
 				// voiceAction returned ok=false (YouTubeOnly suppressed the
 				// initial action), so the outer early-cancel path is skipped.
-				if ev.RequestID != "" {
+				// Local patch: upstream main cancelled every request that is not
+				// ours here, even without youtube_only, which silenced Alice
+				// («включи музыку», timers, weather). Cancel only in youtube_only.
+				if ev.RequestID != "" && s.getSettings().YouTubeOnly {
 					c.SetWriteDeadline(time.Now().Add(time.Second))
 					if err := frameWrite(c, rpc(8, pi(1, 3))); err != nil {
 						log.Print("early voice cancellation not confirmed")
