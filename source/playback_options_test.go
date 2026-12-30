@@ -103,3 +103,30 @@ func TestRadioPreservesOfficialRemixesAndLivePerformances(t *testing.T) {
 		t.Fatalf("distinct performances lost: %+v", tracks)
 	}
 }
+
+func TestRatingAndRepeatOnlyWhileYtmAlicePlays(t *testing.T) {
+	phrases := map[string]string{"лайк": "like", "дизлайк": "dislike", "убери лайк": "unlike", "повтор": "repeat", "выключи повтор": "repeat-off"}
+	for _, status := range []string{"stopped", ""} {
+		s := &Server{settings: &Settings{}, state: State{Status: status}}
+		for phrase := range phrases {
+			if a, _, ok := s.voiceAction(phrase); ok {
+				t.Errorf("status %q: %q intercepted as %s while ytm-alice is idle", status, phrase, a)
+			}
+		}
+	}
+	for _, status := range []string{"playing", "paused", "buffering", "searching"} {
+		s := &Server{settings: &Settings{}, state: State{Status: status}}
+		for phrase, want := range phrases {
+			if a, _, ok := s.voiceAction(phrase); !ok || a != want {
+				t.Errorf("status %q: %q => %q %v, want %s", status, phrase, a, ok, want)
+			}
+		}
+	}
+	idle := &Server{settings: &Settings{}, state: State{Status: "stopped"}}
+	if a, q, ok := idle.voiceAction("включи на ютубе song one"); !ok || a != "play" || q != "song one" {
+		t.Fatalf("explicit YouTube phrase must still play while idle: %s %q %v", a, q, ok)
+	}
+	if a, _, ok := idle.voiceAction("дальше"); !ok || a != "next" {
+		t.Fatalf("player controls keep the upstream behaviour: %s %v", a, ok)
+	}
+}

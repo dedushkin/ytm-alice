@@ -177,6 +177,12 @@ func (s *Server) voiceAction(text string) (string, string, bool) {
 		}
 	}
 	a, query, ok := voiceAction(text)
+	// Local patch: ratings and repeat act on the track ytm-alice itself plays.
+	// While Alice or Yandex Music plays (ytm-alice idle), «лайк» and «повтор»
+	// belong to them, so they are not intercepted.
+	if ok && trackScopedAction(a) && !s.playerActive() {
+		return "", "", false
+	}
 	// With youtube_only all music goes through Alice's answer, which also
 	// fixes misheard names («поставь mister brightside» found nothing by text,
 	// «включи» found «The Killers — Mr. Brightside» via the catalog). The text
@@ -361,4 +367,24 @@ func songKey(track Track) string {
 // Templates are opt-in; existing plain announcements keep their wording.
 func trackAnnouncement(template string, track Track) string {
 	return strings.NewReplacer("{artist}", track.Artists, "{title}", track.Title).Replace(template)
+}
+
+// trackScopedAction reports commands that only make sense for the track
+// ytm-alice is playing: ratings and repeat.
+func trackScopedAction(a string) bool {
+	switch a {
+	case "like", "dislike", "unlike", "undislike", "unrate", "repeat", "repeat-on", "repeat-off":
+		return true
+	}
+	return false
+}
+
+// playerActive reports whether ytm-alice is playing, paused or loading a track
+// (not stopped or idle).
+func (s *Server) playerActive() bool {
+	switch s.snapshot().Status {
+	case "playing", "paused", "buffering", "searching":
+		return true
+	}
+	return false
 }
