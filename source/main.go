@@ -277,8 +277,8 @@ func (s *Server) command(ctx context.Context, r request) response {
 		return response{Tracks: t}
 	case "play", "recommendations", "mix":
 		mix, known := findMix(r.Query)
-		if r.Action == "mix" && !known {
-			return response{Error: "нет такого микса; список: ytm-alice mixes"}
+		if r.Action == "mix" && strings.TrimSpace(r.Query) == "" {
+			return response{Error: "какой микс включить? список: ytm-alice mixes"}
 		}
 		s.mu.Lock()
 		// Resolve before stopping: an irrelevant/missing result must not
@@ -290,7 +290,9 @@ func (s *Server) command(ctx context.Context, r request) response {
 		var tracks []Track
 		var e error
 		var more func(context.Context) []Track
-		if r.Action == "mix" {
+		if r.Action == "mix" && !known {
+			tracks, e = s.catalog.namedMix(ctx, r.Query)
+		} else if r.Action == "mix" {
 			tracks, more, e = s.catalog.mix(ctx, mix)
 		} else if r.Action == "recommendations" {
 			tracks, e = s.catalog.recommendations(ctx)
@@ -878,6 +880,9 @@ func voiceAction(text string) (string, string, bool) {
 	for _, p := range []string{"включи на ютубе ", "включи в ютубе ", "включи на youtube ", "включи youtube music ", "включи ютуб музыку ", "включи ютуб ", "поставь на ютубе ", "поставь в ютубе ", "поставь на youtube ", "поставь youtube music ", "поставь ютуб ", "ютуб музыка ", "youtube music "} {
 		if strings.HasPrefix(q, p) {
 			query := strings.TrimSpace(q[len(p):])
+			if name, _ := mixName(query); name != "" {
+				return "mix", query, true
+			}
 			if query != "" {
 				return "play", query, true
 			}
@@ -897,6 +902,9 @@ func voiceAction(text string) (string, string, bool) {
 			switch query {
 			case "", "музыку", "песню", "трек", "что-нибудь":
 				return "recommendations", "", true
+			}
+			if name, _ := mixName(query); name != "" {
+				return "mix", query, true
 			}
 			return "play", query, true
 		}
@@ -1285,7 +1293,7 @@ func help() {
   logout                     удалить сессию YouTube Music
   liked | playlists          лайки / личные плейлисты
   playlist ID                включить личный плейлист
-  mixes | mix НАЗВАНИЕ       миксы YouTube Music: список / включить
+  mixes | mix НАЗВАНИЕ       миксы YouTube Music: список / включить (или mix АРТИСТ)
   play "мои лайки"            включить понравившиеся
   web status                 адреса локальной HTTP-панели
   status | queue             состояние и очередь
@@ -1490,19 +1498,23 @@ func main() {
 		var t []Track
 		var e error
 		// «probe mix KEY» checks a mix and its first stream without playing it.
-		if len(args) == 3 && args[1] == "mix" {
-			m, ok := findMix(args[2])
-			if !ok {
-				fmt.Fprintln(os.Stderr, "нет такого микса")
-				os.Exit(2)
-			}
+		if len(args) > 2 && args[1] == "mix" {
+			name := strings.Join(args[2:], " ")
+			m, ok := findMix(name)
 			started := time.Now()
 			var more func(context.Context) []Track
-			t, more, e = c.mix(ctx, m)
+			if ok {
+				t, more, e = c.mix(ctx, m)
+			} else {
+				t, e = c.namedMix(ctx, name)
+			}
 			fmt.Println("Ready:", time.Since(started).Round(time.Millisecond))
 			if more != nil && e == nil {
 				t = append(t, newRadioTracks(t, more(ctx))...)
 				fmt.Println("Complete:", time.Since(started).Round(time.Millisecond))
+			}
+			for _, track := range t[:min(8, len(t))] {
+				fmt.Println(" ", track.Artists, "—", track.Title)
 			}
 		} else {
 			t, e = c.lookup(ctx, strings.Join(args[1:], " "))

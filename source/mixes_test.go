@@ -234,3 +234,117 @@ func TestGenrePlaysAnEditorialPlaylistWithoutTheAccount(t *testing.T) {
 		t.Fatalf("%q %v calls=%d", ids(tracks), err, len(calls))
 	}
 }
+
+func TestArtistMixVoice(t *testing.T) {
+	for phrase, want := range map[string][2]string{
+		"включи микс my chemical romance на ютубе":  {"mix", "микс my chemical romance"},
+		"Включи на youtube mix my chemical romance": {"mix", "mix my chemical romance"},
+		"включи на ютубе linkin park микс":          {"mix", "linkin park микс"},
+		"включи на ютубе микс":                      {"mix", "supermix"},
+		"включи романтический микс на ютубе":        {"mix", "romance"},
+		"включи микс linkin park":                   {"", ""}, // Alice
+		"включи на ютубе my chemical romance":       {"play", "my chemical romance"},
+		"включи на ютубе альбом little mix glory":   {"play", "альбом little mix glory"},
+	} {
+		if a, q, _ := voiceAction(phrase); a != want[0] || q != want[1] {
+			t.Errorf("%q: %q %q", phrase, a, q)
+		}
+	}
+	if name, _ := mixName("микс группы кино"); name != "кино" {
+		t.Fatal(name)
+	}
+}
+
+func TestArtistNameSimilarity(t *testing.T) {
+	for _, p := range [][2]string{{"металлика", "Metallica"}, {"май кемикал романс", "My Chemical Romance"}, {"колдплей", "Coldplay"}, {"линкин парк", "Linkin Park"}} {
+		if s := nameSimilarity(p[0], p[1]); s <= 0.6 {
+			t.Errorf("%v %.2f", p, s)
+		}
+	}
+	for _, p := range [][2]string{{"баста", "Ноггано"}, {"дабстеп", "Skrillex"}, {"my chemical romance", "Gerard Way"}} {
+		if s := nameSimilarity(p[0], p[1]); s > 0.6 {
+			t.Errorf("%v %.2f", p, s)
+		}
+	}
+}
+
+func TestArtistMix(t *testing.T) {
+	artist := func(name, id string) any {
+		return map[string]any{"musicResponsiveListItemRenderer": map[string]any{
+			"navigationEndpoint": map[string]any{"browseEndpoint": map[string]any{"browseId": id}},
+			"flexColumns":        []any{map[string]any{"musicResponsiveListItemFlexColumnRenderer": map[string]any{"text": map[string]any{"runs": []any{map[string]any{"text": name}}}}}},
+		}}
+	}
+	for _, test := range []struct{ name, query, empty, want, cookie string }{
+		{"exact name, not the top result", "микс баста", "", "UCbasta", "SAPISID=valid"},
+		{"empty page, then the top result", "микс баста", "UCbasta", "UCnoggano", ""},
+		{"stale cookies", "микс баста", "", "UCbasta", "SAPISID=stale"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var none []string
+			c := mixCatalog(t, "", &none)
+			c.auth.Cookie = test.cookie
+			nextCookies := []string{}
+			c.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+				raw, _ := io.ReadAll(r.Body)
+				cookie := r.Header.Get("Cookie")
+				if cookie != "" && !strings.HasSuffix(r.URL.Path, "/next") {
+					t.Fatal("public page requested with cookies")
+				}
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/search"):
+					return jsonReply(map[string]any{"items": []any{artist("Ноггано", "UCnoggano"), artist("Баста", "UCbasta"), artist("Баста", "UCnamesake"), artist("Basta", "UCother")}}), nil
+				case strings.HasSuffix(r.URL.Path, "/browse"):
+					id := "UCnoggano"
+					if strings.Contains(string(raw), "UCbasta") {
+						id = "UCbasta"
+					}
+					header := map[string]any{}
+					if id != test.empty {
+						header["startRadioButton"] = map[string]any{"buttonRenderer": map[string]any{"navigationEndpoint": map[string]any{"watchEndpoint": map[string]any{"playlistId": "RDEM" + id}}}}
+					}
+					return jsonReply(map[string]any{"header": map[string]any{"musicImmersiveHeaderRenderer": header}}), nil
+				case strings.HasSuffix(r.URL.Path, "/next"):
+					nextCookies = append(nextCookies, cookie)
+					if !strings.Contains(string(raw), "RDEM"+test.want) {
+						t.Fatalf("wrong mix: %s", raw)
+					}
+					if cookie == "SAPISID=stale" {
+						return &http.Response{StatusCode: 401, Body: io.NopCloser(strings.NewReader("{}")), Header: make(http.Header)}, nil
+					}
+					return jsonReply(musicPage("1", musicRow("bastasong01", "Song"))), nil
+				}
+				t.Fatalf("unexpected %s", r.URL)
+				return nil, nil
+			})}
+			tracks, err := c.namedMix(context.Background(), test.query)
+			if err != nil || ids(tracks) != "bastasong01" || nextCookies[0] != test.cookie {
+				t.Fatalf("%q %v %v", ids(tracks), err, nextCookies)
+			}
+			if status := c.authStatus(); status.Expired || status.CookiesExpired != (test.cookie == "SAPISID=stale") {
+				t.Fatalf("status %+v", status)
+			}
+		})
+	}
+}
+
+func TestRadioPanelJoinsVideoAndAudioOfASong(t *testing.T) {
+	item := func(id, title, byline string) any {
+		runs := []any{}
+		for i, part := range strings.Split(byline, " • ") {
+			if i > 0 {
+				runs = append(runs, map[string]any{"text": " • "})
+			}
+			runs = append(runs, map[string]any{"text": part})
+		}
+		return map[string]any{"playlistPanelVideoRenderer": map[string]any{"videoId": id, "title": map[string]any{"runs": []any{map[string]any{"text": title}}}, "longBylineText": map[string]any{"runs": runs}, "lengthText": map[string]any{"runs": []any{map[string]any{"text": "3:00"}}}}}
+	}
+	tracks := radioPanel(map[string]any{"contents": []any{
+		item("teenagersv1", "Teenagers", "My Chemical Romance • 209 млн просмотров"),
+		item("teenagersa1", "Teenagers", "My Chemical Romance • The Black Parade • 2006"),
+		item("ignorance01", "Ignorance", "Paramore • Brand New Eyes • 2009"),
+	}})
+	if len(tracks) != 2 || tracks[0].Artists != "My Chemical Romance" || tracks[1].Artists != "Paramore" {
+		t.Fatalf("%+v", tracks)
+	}
+}

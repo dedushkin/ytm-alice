@@ -167,7 +167,7 @@ func mixVoice(q string) (string, bool) {
 		return "", false
 	case number > 0 && !super:
 		key = "my-" + strconv.Itoa(number)
-	case number == 0 && (super || slices.Contains(words, "мой")):
+	case number == 0 && (super || slices.Contains(words, "мой") || youtube && len(words) == 1):
 		key = "supermix"
 	}
 	_, ok := findMix(key)
@@ -333,6 +333,204 @@ func (c *Catalog) editorialTracks(ctx context.Context, playlists []string) ([]Tr
 		}
 	}
 	return nil, err
+}
+
+// mixName returns the name in «микс linkin park» or «linkin park микс», and
+// whether «микс» came first; the name is empty for any other request.
+func mixName(q string) (name string, first bool) {
+	words := strings.Fields(strings.ToLower(q))
+	isMix := func(w string) bool { return w == "микс" || w == "mix" }
+	if len(words) < 2 {
+		return "", false
+	}
+	if isMix(words[0]) {
+		words = words[1:]
+		for len(words) > 1 && slices.Contains([]string{"группы", "артиста", "исполнителя", "певца", "певицы", "песен", "из", "по"}, words[0]) {
+			words = words[1:]
+		}
+		return strings.Join(words, " "), true
+	}
+	if isMix(words[len(words)-1]) {
+		return strings.Join(words[:len(words)-1], " "), false
+	}
+	return "", false
+}
+
+// namedMix plays the artist's own mix. A video search for «микс linkin park»
+// finds hour-long compilations by strangers. «Микс дабстеп» is no artist and
+// plays a playlist; «blinding lights mix» may be a song and is searched.
+func (c *Catalog) namedMix(ctx context.Context, q string) ([]Track, error) {
+	name, first := mixName(q)
+	if name == "" {
+		name, first = strings.TrimSpace(q), true
+	}
+	if stemKey(name, otherGenres) != "" { // artists called «Dubstep» exist too
+		return c.lookup(ctx, "плейлист "+name)
+	}
+	tracks, err := c.artistMix(ctx, name)
+	if err == nil {
+		return tracks, nil
+	}
+	if !errors.Is(err, errNoTracks) {
+		return nil, err
+	}
+	if first {
+		return c.lookup(ctx, "плейлист "+name)
+	}
+	return c.playLookup(ctx, q)
+}
+
+// artistMix starts the radio of the artist's page: 50 songs by the artist and
+// similar ones.
+func (c *Catalog) artistMix(ctx context.Context, name string) ([]Track, error) {
+	page, err := c.requestWithAuth(ctx, "search", map[string]any{"query": name, "params": "EgWKAQIgAWoKEAkQChAFEAMQBA=="}, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range artistCandidates(name, page) {
+		page, err := c.requestWithAuth(ctx, "browse", map[string]any{"browseId": id}, nil)
+		if err != nil {
+			return nil, err
+		}
+		header := get(page, "header", "musicImmersiveHeaderRenderer")
+		if header == nil {
+			header = get(page, "header", "musicVisualHeaderRenderer")
+		}
+		watch := get(header, "startRadioButton", "buttonRenderer", "navigationEndpoint", "watchEndpoint")
+		if watch == nil { // little-known artists have only their own songs
+			watch = get(header, "playButton", "buttonRenderer", "navigationEndpoint", "watchEndpoint")
+		}
+		if str(get(watch, "playlistId")) == "" {
+			continue // an empty page
+		}
+		body := map[string]any{"isAudioOnly": true}
+		for _, key := range []string{"videoId", "playlistId", "params"} {
+			if value := str(get(watch, key)); value != "" {
+				body[key] = value
+			}
+		}
+		return c.artistRadio(ctx, body)
+	}
+	return nil, errNoTracks
+}
+
+// artistRadio asks with the browser cookies, if there are any, so that YouTube
+// may consider the listener's taste. The radio is public and plays without them.
+func (c *Catalog) artistRadio(ctx context.Context, body map[string]any) ([]Track, error) {
+	if auth := c.credentials(); auth != nil {
+		if session := auth.cookieSession(); session != nil {
+			page, err := c.requestWithAuth(ctx, "next", body, session)
+			if errors.Is(err, errSessionExpired) || err == nil && signedOut(page) {
+				c.setCookiesExpired(session.Cookie, true)
+			}
+			if tracks := radioPanel(page); err == nil && len(tracks) > 0 {
+				return tracks, nil
+			}
+		}
+	}
+	page, err := c.requestWithAuth(ctx, "next", body, nil)
+	if err != nil {
+		return nil, err
+	}
+	tracks := radioPanel(page)
+	if len(tracks) == 0 {
+		return nil, errNoTracks
+	}
+	return tracks, nil
+}
+
+// radioPanel reads the watch queue. Its byline is «artist • album • year» or
+// «artist • views», and it lists the video and the audio track of one song.
+func radioPanel(page any) []Track {
+	tracks := parseTracks(page)
+	for i := range tracks {
+		tracks[i].Artists, _, _ = strings.Cut(tracks[i].Artists, " • ")
+	}
+	return newRadioTracks(nil, tracks)
+}
+
+// Genres without a button: they play a playlist, not an artist of that name.
+var otherGenres = [][2]string{
+	{"дабстеп", "g"}, {"dubstep", "g"}, {"=техно", "g"}, {"=techno", "g"}, {"=хаус", "g"}, {"=house", "g"}, {"=транс", "g"}, {"=trance", "g"},
+	{"=фонк", "g"}, {"=phonk", "g"}, {"=лоуфай", "g"}, {"=lo-fi", "g"}, {"=lofi", "g"}, {"драм-н-бейс", "g"}, {"драм н бейс", "g"}, {"drum and bass", "g"},
+	{"синтвейв", "g"}, {"synthwave", "g"}, {"=эмбиент", "g"}, {"=ambient", "g"}, {"=панк", "g"}, {"=панк-рок", "g"}, {"=регги", "g"}, {"=reggae", "g"}, {"=кантри", "g"}, {"=country", "g"}, {"=диско", "g"}, {"=шансон", "g"}, {"k-pop", "g"},
+}
+
+// artistCandidates returns up to three artist pages to try. The page with the
+// exact name may be empty: the songs of «Баста» are on the page «Ноггано»,
+// which YouTube puts first. Then come similar spellings: «металлика» is Metallica.
+func artistCandidates(name string, page any) []string {
+	var exact, similar []string
+	top, best := "", 0.6
+	walkMaps(page, func(m map[string]any) {
+		item, ok := m["musicResponsiveListItemRenderer"]
+		if !ok {
+			return
+		}
+		id := str(get(item, "navigationEndpoint", "browseEndpoint", "browseId"))
+		columns, _ := get(item, "flexColumns").([]any)
+		if !strings.HasPrefix(id, "UC") || len(columns) == 0 {
+			return
+		}
+		if top == "" {
+			top = id
+		}
+		title := text(get(columns[0], "musicResponsiveListItemFlexColumnRenderer", "text"))
+		if normalize(title) == normalize(name) {
+			exact = append(exact, id)
+		} else if score := nameSimilarity(name, title); score > best {
+			similar, best = []string{id}, score
+		}
+	})
+	if len(exact) > 0 {
+		// Not the second exact match: it is a namesake.
+		exact = []string{exact[0], top}
+	}
+	list := []string{}
+	for _, id := range append(exact, similar...) {
+		if !slices.Contains(list, id) && len(list) < 3 {
+			list = append(list, id)
+		}
+	}
+	return list
+}
+
+// nameSimilarity is 1 for equal names; Cyrillic spelling is compared by sound.
+func nameSimilarity(a, b string) float64 {
+	x, y := []rune(strings.Join(searchWords(a), "")), []rune(strings.Join(searchWords(b), ""))
+	if len(x) == 0 || len(y) == 0 {
+		return 0
+	}
+	row := make([]int, len(y)+1)
+	for j := range row {
+		row[j] = j
+	}
+	for i := range x {
+		diagonal := row[0]
+		row[0] = i + 1
+		for j := range y {
+			cost := diagonal
+			if x[i] != y[j] {
+				cost = min(diagonal, row[j], row[j+1]) + 1
+			}
+			diagonal, row[j+1] = row[j+1], cost
+		}
+	}
+	return 1 - float64(row[len(y)])/float64(max(len(x), len(y)))
+}
+
+func walkMaps(x any, visit func(map[string]any)) {
+	switch v := x.(type) {
+	case map[string]any:
+		visit(v)
+		for _, key := range sortedKeys(v) {
+			walkMaps(v[key], visit)
+		}
+	case []any:
+		for _, item := range v {
+			walkMaps(item, visit)
+		}
+	}
 }
 
 // extendQueue appends the rest of a mix unless another queue replaced it.

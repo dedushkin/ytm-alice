@@ -63,7 +63,7 @@ Python и десктопный клиент на самой Станции не 
 | `ytm-alice status` / `ytm-alice --json status` | Состояние в текстовом / JSON-формате |
 | `ytm-alice liked` / `play "мои лайки"` | Показать / включить лайки |
 | `ytm-alice playlists` / `playlist ID` | Плейлисты / включить выбранный |
-| `ytm-alice mixes` / `mix НАЗВАНИЕ` | Миксы YouTube Music и жанры / включить, например `mix romance-2` |
+| `ytm-alice mixes` / `mix НАЗВАНИЕ` | Миксы YouTube Music и жанры / включить, например `mix romance-2` или `mix linkin park` |
 | `ytm-alice login tv` / с ПК `ytm-alice login --tv` | Вход по коду через YouTube TV с автоматическим обновлением access-токена |
 | `ytm-alice auth status` / `auth check` | Сохранённая сессия / проверка входа |
 | `ytm-alice logout` | Удалить сессию со Станции |
