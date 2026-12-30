@@ -165,8 +165,15 @@ func webDecode(w http.ResponseWriter, r *http.Request, value any) bool {
 func (p *webPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("X-Frame-Options", "DENY")
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://*.ytimg.com https://*.googleusercontent.com https://*.ggpht.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+	// X-Frame-Options cannot name an address, so CSP alone guards the panel
+	// when the owner lets Home Assistant embed it.
+	ancestors := "'none'"
+	if origins := p.server.getSettings().FrameOrigins; len(origins) > 0 {
+		ancestors = strings.Join(origins, " ")
+	} else {
+		w.Header().Set("X-Frame-Options", "DENY")
+	}
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://*.ytimg.com https://*.googleusercontent.com https://*.ggpht.com; connect-src 'self'; frame-ancestors "+ancestors+"; base-uri 'none'; form-action 'self'")
 	w.Header().Set("Cache-Control", "no-store")
 	if !p.hostOK(r) {
 		webError(w, 403, "неизвестный адрес колонки")

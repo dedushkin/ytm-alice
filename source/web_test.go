@@ -254,3 +254,32 @@ func TestWebDomainAllowlistRejectsURLsWildcardsAndPorts(t *testing.T) {
 		}
 	}
 }
+
+func TestPanelIsEmbeddedOnlyByAllowedOrigins(t *testing.T) {
+	t.Setenv("YTM_ALICE_DATA", t.TempDir())
+	s := &Server{catalog: newCatalog()}
+	panel := &webPanel{server: s}
+	headers := func() http.Header {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "http://127.0.0.1:24721/", nil)
+		panel.ServeHTTP(w, r)
+		return w.Header()
+	}
+	if h := headers(); h.Get("X-Frame-Options") != "DENY" || !strings.Contains(h.Get("Content-Security-Policy"), "frame-ancestors 'none';") {
+		t.Fatalf("default headers %v", h)
+	}
+	if out := s.settingsCommand(request{Action: "config-set", Settings: &SettingsPatch{FrameOrigins: []string{"http://192.168.0.10:8123"}}}); out.Error != "" {
+		t.Fatal(out.Error)
+	}
+	if h := headers(); h.Get("X-Frame-Options") != "" || !strings.Contains(h.Get("Content-Security-Policy"), "frame-ancestors http://192.168.0.10:8123;") {
+		t.Fatalf("allowed headers %v", h)
+	}
+	if out := s.settingsCommand(request{Action: "config-set", Settings: &SettingsPatch{FrameOrigins: []string{}}}); out.Error != "" || headers().Get("X-Frame-Options") != "DENY" {
+		t.Fatal("embedding was not turned off")
+	}
+	for _, bad := range []string{"*", "http://*", "http://*.example.org", "192.168.0.10:8123", "http://192.168.0.10:8123/", "http://a.example.org; script-src *", "http://a.example.org http://b.example.org", "javascript:alert(1)", "http://user@example.org", "http://192.168.0.10:"} {
+		if validFrameOrigin(bad) {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}

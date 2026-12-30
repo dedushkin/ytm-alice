@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,6 +17,7 @@ const defaultWebAddr = ":24721"
 
 type Settings struct {
 	WebHosts       []string          `json:"web_hosts"`
+	FrameOrigins   []string          `json:"frame_origins,omitempty"`
 	WebAddr        string            `json:"web_addr"`
 	Radio          bool              `json:"radio"`
 	Shuffle        bool              `json:"shuffle"`
@@ -28,6 +30,7 @@ type Settings struct {
 
 type SettingsPatch struct {
 	WebHosts       []string          `json:"web_hosts,omitempty"`
+	FrameOrigins   []string          `json:"frame_origins,omitempty"`
 	WebAddr        *string           `json:"web_addr,omitempty"`
 	Radio          *bool             `json:"radio,omitempty"`
 	Shuffle        *bool             `json:"shuffle,omitempty"`
@@ -51,6 +54,7 @@ func (s *Server) settingsLocked() Settings {
 	}
 	value.VoiceCommands = cloneCommands(value.VoiceCommands)
 	value.WebHosts = append([]string(nil), value.WebHosts...)
+	value.FrameOrigins = append([]string(nil), value.FrameOrigins...)
 	return value
 }
 
@@ -75,6 +79,15 @@ func validateSettings(value Settings) error {
 	for _, host := range value.WebHosts {
 		if !validWebHost(host) {
 			return errors.New("web_hosts: нужны точные имена доменов без схемы, порта и пути")
+		}
+	}
+
+	if len(value.FrameOrigins) > 4 {
+		return errors.New("можно разрешить встраивание до 4 адресам")
+	}
+	for _, origin := range value.FrameOrigins {
+		if !validFrameOrigin(origin) {
+			return errors.New("frame_origins: нужны точные адреса вида http://192.168.0.10:8123, без пути")
 		}
 	}
 
@@ -177,6 +190,9 @@ func (s *Server) settingsCommand(r request) response {
 		if p.WebHosts != nil {
 			value.WebHosts = append([]string{}, p.WebHosts...)
 		}
+		if p.FrameOrigins != nil {
+			value.FrameOrigins = append([]string{}, p.FrameOrigins...)
+		}
 		if p.WebAddr != nil {
 			value.WebAddr = *p.WebAddr
 		}
@@ -219,6 +235,23 @@ func (s *Server) settingsCommand(r request) response {
 	return response{Settings: &value, WebAddr: address, LEDControl: len(playbackLEDPaths("/sys/class/leds")) > 0}
 }
 
+// validFrameOrigin accepts only an exact origin: it goes into the panel's
+// Content-Security-Policy, where a space or «;» would add another rule.
+func validFrameOrigin(origin string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || origin != u.Scheme+"://"+u.Host {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return false
+		}
+	} else if strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+	return net.ParseIP(u.Hostname()) != nil || validWebHost(u.Hostname())
+}
+
 func effectiveWebAddr(settings Settings) string {
 	if value := os.Getenv("YTM_ALICE_WEB_ADDR"); value != "" {
 		return value
@@ -242,10 +275,10 @@ func configRequest(args []string) (request, error) {
 			return request{}, errors.New("нужно true или false")
 		}
 		raw = v
-	case "web_hosts":
+	case "web_hosts", "frame_origins":
 		var hosts []string
 		if json.Unmarshal([]byte(value), &hosts) != nil || hosts == nil {
-			return request{}, errors.New("нужен JSON-массив доменов")
+			return request{}, errors.New("нужен JSON-массив адресов")
 		}
 		raw = hosts
 	case "voice_commands":
